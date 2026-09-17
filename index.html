@@ -66,6 +66,9 @@
   /* ---------- play ---------- */
   #play, #end{ justify-content:flex-start; }
   .topbar{ width:100%; display:flex; align-items:center; gap:10px; margin-top:6px; }
+  .pback{ -webkit-appearance:none; appearance:none; border:none; background:rgba(0,0,0,.28); color:#fff;
+    font-weight:900; font-size:20px; line-height:1; width:38px; height:38px; border-radius:50%; cursor:pointer; flex:0 0 auto; }
+  .pback:active{ background:rgba(0,0,0,.45); }
   .bar{ flex:1; height:12px; background:rgba(0,0,0,.10); border-radius:99px; overflow:hidden; }
   .bar > i{ display:block; height:100%; width:0; background:var(--accent); border-radius:99px; transition:width .25s; }
   .count{ font-weight:800; font-size:15px; color:#2d4a52; min-width:62px; text-align:right; }
@@ -116,6 +119,7 @@
   <!-- PLAY -->
   <section class="screen" id="play">
     <div class="topbar">
+      <button class="pback" id="playBack" aria-label="Back">‹</button>
       <div class="bar"><i id="barFill"></i></div>
       <div class="count" id="count">1 / 20</div>
     </div>
@@ -168,6 +172,19 @@ const SOUNDS = [
     ],
   },
 
+  {
+    id:"SH", letter:"SH", name:"The Quiet Sound", color:"#8b5cf6",
+    tip:'🤫 Finger on your lips… round your lips and let the air whisper: <b style="color:#8b5cf6">shhh</b>!',
+    words:[
+      { w:"ship", e:"🚢" }, { w:"shoe", e:"👟" }, { w:"shark", e:"🦈" }, { w:"sheep", e:"🐑" },
+      { w:"shell", e:"🐚" }, { w:"shop", e:"🛍️" }, { w:"show", e:"🎭" }, { w:"shot", e:"💉" },
+      { w:"shed", e:"🛖" }, { w:"shoo", e:"🪰" }, { w:"short", e:"🤏" }, { w:"share", e:"🤝" },
+      { w:"shape", e:"🔺" }, { w:"mash", e:"🥔" }, { w:"fish", e:"🐟" }, { w:"dish", e:"🍽️" },
+      { w:"wash", e:"🧼" }, { w:"cash", e:"💵" }, { w:"push", e:"🫸" }, { w:"trash", e:"🗑️" },
+      { w:"brush", e:"🪥" }, { w:"crash", e:"💥" },
+    ],
+  },
+
   /* ---- Template for the next sound (delete this comment, fill it in) ----
   {
     id:"S", letter:"S", name:"The Snake Sound", color:"#6c8cff",
@@ -183,7 +200,12 @@ const ROUND_SIZE = 20;   // how many pictures to show each round
 const $ = id => document.getElementById(id);
 function show(name){ document.querySelectorAll(".screen").forEach(s=>s.classList.toggle("on", s.id===name)); }
 function shuffle(a){ a=a.slice(); for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
-function wordHTML(w){ return '<span class="hl">'+w[0]+'</span>'+w.slice(1); }
+function wordHTML(w, target){
+  const t=(target||w[0]).toLowerCase();
+  const i=w.toLowerCase().indexOf(t);
+  if(i<0) return '<span class="hl">'+w[0]+'</span>'+w.slice(1);
+  return w.slice(0,i)+'<span class="hl">'+w.slice(i,i+t.length)+'</span>'+w.slice(i+t.length);
+}
 
 // ---------- sounds ----------
 let actx=null;
@@ -197,8 +219,22 @@ function tone(freq,dur,type,vol,when){ const a=audio(); if(!a) return;
 function sYes(){ tone(660,0.12,"sine",0.08,0); tone(990,0.16,"sine",0.08,0.10); }
 function sNext(){ tone(330,0.10,"sine",0.05,0); }
 function sFanfare(){ [523,659,784,1047].forEach((f,i)=>tone(f,0.18,"triangle",0.07,i*0.10)); }
-function speak(w){ try{ const u=new SpeechSynthesisUtterance(w); u.rate=0.85; u.pitch=1.05; u.lang="en-US";
-  speechSynthesis.cancel(); speechSynthesis.speak(u); }catch(e){} }
+// deep GIANT voice: low pitch + slow rate, using a deep male voice when the device has one
+let voices=[];
+function loadVoices(){ try{ voices=speechSynthesis.getVoices()||[]; }catch(e){} }
+loadVoices();
+try{ speechSynthesis.onvoiceschanged=loadVoices; }catch(e){}
+function pickGiantVoice(){
+  const pref=["Daniel","Alex","Fred","Arthur","Aaron","Reed","Albert","Rishi","Google UK English Male"];
+  for(const n of pref){ const v=voices.find(v=>v.name&&v.name.indexOf(n)>=0&&/en/i.test(v.lang||"")); if(v) return v; }
+  return voices.find(v=>/en/i.test(v.lang||"")) || voices[0] || null;
+}
+function speak(w){ try{
+  const u=new SpeechSynthesisUtterance(w);
+  u.rate=0.68; u.pitch=0.3; u.lang="en-US";     // slow + very low = big giant
+  const v=pickGiantVoice(); if(v) u.voice=v;
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}catch(e){} }
 
 // ---------- build the picker ----------
 (function buildPicker(){
@@ -239,7 +275,7 @@ function render(){
   const item=deck[idx];
   if(item.img){ $("pic").innerHTML='<img src="'+item.img+'" alt="'+item.w+'">'; }
   else { $("pic").textContent=item.e || "🔤"; }
-  $("word").innerHTML=wordHTML(item.w);
+  $("word").innerHTML=wordHTML(item.w, sound.letter);
   $("count").textContent=(idx+1)+" / "+deck.length;
   $("barFill").style.width=(idx/deck.length*100)+"%";
 }
@@ -269,6 +305,7 @@ $("chooseSound").onclick=()=>show("start");
 $("yesBtn").onclick=()=>answer(true);
 $("noBtn").onclick=()=>answer(false);
 $("hearBtn").onclick=()=>speak(deck[idx].w);
+$("playBack").onclick=()=>show("start");   // leave the deck early and go back to the sound picker
 window.addEventListener("keydown",(e)=>{
   if($("play").classList.contains("on")){
     if(e.code==="ArrowRight"||e.code==="Space"){ e.preventDefault(); answer(true); }
